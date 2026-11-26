@@ -3,7 +3,8 @@ const ABA_AUDITORIA_FINANCEIRA = 'AuditoriaFinanceira';
 const ABA_LANCAMENTOS_FINANCEIROS = 'LancamentosFinanceiros';
 const CAB_AUDITORIA_FINANCEIRA = ['ID', 'ID contrato', 'Cliente', 'Valor do contrato', 'Valor confirmado',
   'Data de encerramento', 'Competência', 'Vencimento', 'Recebimento', 'Forma de pagamento',
-  'Status', 'Observações', 'Criado em', 'Atualizado em', 'Confirmado em', 'Confirmado por', 'ID lançamento'];
+  'Status', 'Observações', 'Criado em', 'Atualizado em', 'Confirmado em', 'Confirmado por', 'ID lançamento',
+  'Assinatura do contrato'];
 const CAB_LANCAMENTOS_FINANCEIROS = ['ID', 'Origem', 'ID de origem', 'Descrição', 'Natureza',
   'Categoria', 'Valor', 'Competência', 'Vencimento', 'Pagamento ou recebimento', 'Status',
   'Forma de pagamento', 'Observações', 'Criado em', 'Atualizado em'];
@@ -11,8 +12,16 @@ const FINANCEIRO_FORMAS = ['PIX', 'Dinheiro', 'Débito', 'Crédito', 'Boleto', '
 const FINANCEIRO_NATUREZAS = ['ENTRADA', 'SAIDA', 'INVESTIMENTO'];
 
 function configurarFinanceiro_(planilha) {
+  const existente = planilha.getSheetByName(ABA_AUDITORIA_FINANCEIRA);
+  if (existente && existente.getLastRow() > 0) {
+    const antigos = CAB_AUDITORIA_FINANCEIRA.slice(0, 17);
+    if (existente.getRange(1, 1, 1, antigos.length).getValues()[0].join('|') === antigos.join('|') &&
+        existente.getRange(1, 18).getValue() === '') {
+      existente.getRange(1, 18).setValue(CAB_AUDITORIA_FINANCEIRA[17]);
+    }
+  }
   const auditoria = prepararAba_(planilha, ABA_AUDITORIA_FINANCEIRA, CAB_AUDITORIA_FINANCEIRA,
-    ['A:C', 'J:J', 'L:L', 'P:Q'], 'D:E');
+    ['A:C', 'J:J', 'L:L', 'P:Q', 'R:R'], 'D:E');
   const lancamentos = prepararAba_(planilha, ABA_LANCAMENTOS_FINANCEIROS, CAB_LANCAMENTOS_FINANCEIROS,
     ['A:F', 'K:M'], 'G:G');
   auditoria.getRange('D:E').setNumberFormat('"R$" #,##0.00');
@@ -188,6 +197,8 @@ function registrarPagamentoFinanceiro(id, dados) {
     const ix = dadosAba.findIndex(v => String(v[0]) === id);
     if (ix < 0) throw new Error('Lançamento financeiro não encontrado.');
     const linha = ix + 2, v = dadosAba[ix];
+    if (String(v[1]) === 'CONTRATO' && String(v[10]) === 'EM_AUDITORIA')
+      throw new Error('Este contrato voltou para auditoria. Aprove os dados atualizados antes de registrar o recebimento.');
     const status = String(dados.status || '');
     if (!['PENDENTE','BAIXADO'].includes(status)) throw new Error('Situação inválida.');
     const pagamento = validarDataFinanceira_(dados.pagamento, status === 'BAIXADO');

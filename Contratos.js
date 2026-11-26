@@ -61,7 +61,7 @@ function lerContratos_(aba) {
     .map((v, i) => ({ linha: i + 2, id: String(v[0]), clienteId: String(v[1]),
       cliente: String(v[2]), documento: String(v[3]), telefone: String(v[4]),
       endereco: String(v[5]), inicio: String(v[6]), status: String(v[7]),
-      total: Number(v[8]), fim: String(v[9]), criado: v[10], finalizado: v[12],
+      total: Number(v[8]), fim: String(v[9]), criado: v[10], atualizado: v[11], finalizado: v[12],
       subtotal: v[13] === '' ? Number(v[8]) : Number(v[13]),
       desconto: { tipo: String(v[14] || 'nenhum'), valor: Number(v[15]) || 0,
         aplicado: Number(v[16]) || 0 }, enderecoLocacao: String(v[17] || v[5]),
@@ -210,6 +210,7 @@ function confirmarContrato_(dados, tabelasSalvas) {
     itens.getRange(itens.getLastRow() + 1, 1, linhas.length, CAB_ITENS.length).setValues(linhas);
     SpreadsheetApp.flush();
     props.setProperty(PROP_SEQ_CONTRATOS, String(ultimo + 1));
+    registrarContratoNaAuditoriaFinanceira_(id);
     return { id, total: cotacao.total, fim: cotacao.fim, modalidade: cotacao.modalidade };
 }
 
@@ -259,6 +260,7 @@ function prorrogarContratoLegado_(id, acrescimos, totalEsperado) {
     abas.contratos.getRange(contrato.linha, 14).setValue(subtotal);
     abas.contratos.getRange(contrato.linha, 17).setValue(desconto.aplicado);
     SpreadsheetApp.flush();
+    registrarContratoNaAuditoriaFinanceira_(id);
     return { id, total, fim };
   } finally { lock.releaseLock(); }
 }

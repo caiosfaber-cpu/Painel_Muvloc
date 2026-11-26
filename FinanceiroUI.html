@@ -65,7 +65,7 @@
     <div class="filter-grid">
       <div><label for="financeiro-busca">Pesquisar</label><input id="financeiro-busca" type="search" placeholder="Descrição, categoria ou contrato"></div>
       <div><label for="financeiro-natureza">Natureza</label><select id="financeiro-natureza"><option value="TODAS">Todas</option><option value="ENTRADA">Entradas</option><option value="SAIDA">Despesas</option><option value="INVESTIMENTO">Investimentos</option></select></div>
-      <div><label for="financeiro-status">Situação</label><select id="financeiro-status"><option value="TODOS">Todas</option><option value="PENDENTE">Pendentes</option><option value="BAIXADO">Recebidos ou pagos</option></select></div>
+      <div><label for="financeiro-status">Situação</label><select id="financeiro-status"><option value="TODOS">Todas</option><option value="PENDENTE">A receber ou pagar</option><option value="EM_AUDITORIA">Em auditoria</option><option value="BAIXADO">Recebidos ou pagos</option></select></div>
     </div>
     <div id="lista-lancamentos-financeiros" class="finance-list"><p class="vazio">Carregando lançamentos…</p></div>
   </section>
@@ -202,7 +202,8 @@
     lancamentos.forEach(x=>{const card=document.createElement('article');card.className='finance-row';
       const top=document.createElement('div');top.className='finance-row-head';
       const title=document.createElement('strong');title.textContent=x.descricao;
-      const status=document.createElement('span');status.className='finance-status '+(x.status==='PENDENTE'?'pendente':'confirmado');status.textContent=x.status==='PENDENTE'?'Pendente':(x.natureza==='ENTRADA'?'Recebido':'Pago');
+      const status=document.createElement('span');status.className='finance-status '+(x.status==='PENDENTE'?'pendente':x.status==='EM_AUDITORIA'?'em-auditoria':'confirmado');
+      status.textContent=x.status==='EM_AUDITORIA'?'Em auditoria':x.status==='PENDENTE'?'Pendente':(x.natureza==='ENTRADA'?'Recebido':'Pago');
       top.append(title,status);card.append(top);
       const line=document.createElement('p');line.textContent=x.natureza+' · '+x.categoria+' · '+dinheiro.format(x.valor)+' · competência '+br(x.competencia);card.append(line);
       const dates=document.createElement('p');dates.textContent=(x.status==='BAIXADO'?'Baixa em '+br(x.pagamento):'Previsto para '+br(x.vencimento))+' · '+(x.forma||'forma não informada')+' · '+x.origem;card.append(dates);

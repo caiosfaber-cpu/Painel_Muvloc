@@ -146,6 +146,7 @@ function confirmarRenegociacao(id) {
       abas.contratos.getRange(c.linha,23).setValue(somarValores_([validarFrete_(c.frete),validarFrete_(q.frete)]));
       abas.contratos.getRange(c.linha,12).setValue(new Date());
       aba.getRange(r.linha,4).setValue('CONFIRMADO');SpreadsheetApp.flush();
+      registrarContratoNaAuditoriaFinanceira_(c.id);
       return {id:c.id,total,fim};
     }catch(e){
       abas.contratos.getRange(c.linha,1,1,CAB_CONTRATOS.length).setValues(backup);

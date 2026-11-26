@@ -1,39 +1,116 @@
-/** Fila de conferência e publicação de receitas de contratos concluídos. */
-/** Cria uma pendência uma única vez. Usada ao finalizar contrato e na migração. */
-function registrarContratoNaAuditoriaFinanceira_(id, finalizadoEm) {
-  const contrato = lerContratos_(abasContratos_().contratos).find(c => c.id === id);
-  if (!contrato || contrato.status !== 'FINALIZADO') throw new Error('Contrato finalizado não encontrado para auditoria.');
-  const { auditoria } = abasFinanceiro_();
-  if (auditoria.getLastRow() > 1 &&
-      auditoria.getRange(2, 2, auditoria.getLastRow() - 1, 1).getDisplayValues().flat().includes(id)) return false;
-  const agora = new Date();
-  auditoria.getRange(auditoria.getLastRow() + 1, 1, 1, CAB_AUDITORIA_FINANCEIRA.length)
-    .setValues([linhaInicialAuditoriaContrato_(contrato, finalizadoEm, agora)]);
+/** A assinatura cobre os dados do contrato e de todas as unidades, sem incluir datas de controle. */
+function assinaturaDadosContratoFinanceiro_(linhaContratoOriginal, linhasItensOriginais) {
+  const linhaContrato = linhaContratoOriginal.slice();
+  // Status e colunas de auditoria operacional mudam no fluxo normal, sem alterar o valor contratado.
+  linhaContrato[7] = '';
+  linhaContrato[10] = '';
+  linhaContrato[11] = '';
+  linhaContrato[12] = '';
+  const linhasItens = linhasItensOriginais.slice().sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  const conteudo = JSON.stringify({ contrato: linhaContrato, itens: linhasItens });
+  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, conteudo));
+}
+
+function assinaturaContratoFinanceiro_(id) {
+  const abas = abasContratos_();
+  const contrato = lerContratos_(abas.contratos).find(c => c.id === id);
+  if (!contrato) throw new Error('Contrato não encontrado para conferência financeira.');
+  const linhaContrato = abas.contratos.getRange(contrato.linha, 1, 1, CAB_CONTRATOS.length).getValues()[0];
+  const linhasItens = abas.itens.getLastRow() < 2 ? [] :
+    abas.itens.getRange(2, 1, abas.itens.getLastRow() - 1, CAB_ITENS.length).getValues()
+      .filter(linha => String(linha[1]) === id);
+  return assinaturaDadosContratoFinanceiro_(linhaContrato, linhasItens);
+}
+
+function linhaInicialAuditoriaContrato_(contrato, finalizadoEm, agora, assinatura) {
+  const dataReferencia = finalizadoEm || contrato.finalizado || contrato.criado || agora;
+  const iso = Utilities.formatDate(dataReferencia, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  const encerramento = finalizadoEm || contrato.finalizado || '';
+  const competencia = contrato.inicio || iso;
+  const vencimento = contrato.fim || competencia;
+  return ['AUD-' + contrato.id, contrato.id, proteger_(contrato.cliente), contrato.total, contrato.total,
+    encerramento, validarDataFinanceira_(competencia), validarDataFinanceira_(vencimento), '', '',
+    'PENDENTE', 'Revisar valor e datas antes de enviar ao balanço.', agora, agora, '', '', '', assinatura];
+}
+
+function colocarLancamentoEmAuditoria_(lancamentos, contratoId, linhaConhecida) {
+  const linha = linhaConhecida || (() => {
+    if (!lancamentos || lancamentos.getLastRow() < 2) return 0;
+    const linhas = lancamentos.getRange(2, 1, lancamentos.getLastRow() - 1, CAB_LANCAMENTOS_FINANCEIROS.length).getValues();
+    const ix = linhas.findIndex(v => String(v[0]) === 'FIN-' + contratoId &&
+      String(v[1]) === 'CONTRATO' && String(v[2]) === contratoId);
+    return ix < 0 ? 0 : ix + 2;
+  })();
+  if (!linha) return false;
+  lancamentos.getRange(linha, 10).setValue('');
+  lancamentos.getRange(linha, 11).setValue('EM_AUDITORIA');
+  lancamentos.getRange(linha, 15).setValue(new Date());
   return true;
 }
 
-function linhaInicialAuditoriaContrato_(contrato, finalizadoEm, agora) {
-  const dataReferencia = finalizadoEm || contrato.finalizado || agora;
-  const iso = Utilities.formatDate(dataReferencia, Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  return ['AUD-' + contrato.id, contrato.id, proteger_(contrato.cliente), contrato.total, contrato.total,
-    dataReferencia, validarDataFinanceira_(contrato.fim || iso), validarDataFinanceira_(iso), '', '',
-    'PENDENTE', 'Revisar valor e datas antes de enviar ao balanço.', agora, agora, '', '', ''];
+/** Registra contrato ativo/finalizado e reabre sua conferência quando seus dados mudam. */
+function registrarContratoNaAuditoriaFinanceira_(id, finalizadoEm) {
+  const abas = abasContratos_();
+  const contrato = lerContratos_(abas.contratos).find(c => c.id === id);
+  if (!contrato || !['ATIVO', 'FINALIZADO'].includes(contrato.status))
+    throw new Error('Contrato ativo ou finalizado não encontrado para auditoria.');
+  const { auditoria, lancamentos } = abasFinanceiro_();
+  const assinatura = assinaturaContratoFinanceiro_(id);
+  const audit = lerAuditoriasFinanceiras_().find(a => a.contratoId === id);
+  return registrarDadosContratoNaAuditoria_(contrato, audit, assinatura, finalizadoEm, auditoria, lancamentos);
 }
 
-/** Garante que contratos concluídos antes da instalação também apareçam para revisão. */
-function sincronizarContratosFinalizadosFinanceiro_() {
-  const { contratos } = abasContratos_();
-  const finalizados = lerContratos_(contratos).filter(c => c.status === 'FINALIZADO');
-  const { auditoria } = abasFinanceiro_();
-  const existentes = new Set(auditoria.getLastRow() > 1 ?
-    auditoria.getRange(2, 2, auditoria.getLastRow() - 1, 1).getDisplayValues().flat() : []);
+function registrarDadosContratoNaAuditoria_(contrato, audit, assinatura, finalizadoEm, auditoria, lancamentos, linhaLancamento) {
   const agora = new Date();
-  const pendentes = finalizados.filter(c => !existentes.has(c.id))
-    .map(c => linhaInicialAuditoriaContrato_(c, c.finalizado, agora));
-  if (pendentes.length)
-    auditoria.getRange(auditoria.getLastRow() + 1, 1, pendentes.length, CAB_AUDITORIA_FINANCEIRA.length)
-      .setValues(pendentes);
-  return pendentes.length;
+  if (!audit) {
+    auditoria.getRange(auditoria.getLastRow() + 1, 1, 1, CAB_AUDITORIA_FINANCEIRA.length)
+      .setValues([linhaInicialAuditoriaContrato_(contrato, finalizadoEm, agora, assinatura)]);
+    return true;
+  }
+
+  if (audit.assinatura && audit.assinatura !== assinatura) {
+    // Retira o lançamento anterior dos totais até a nova aprovação.
+    colocarLancamentoEmAuditoria_(lancamentos, contrato.id, linhaLancamento);
+    const novaLinha = linhaInicialAuditoriaContrato_(contrato, finalizadoEm, agora, assinatura);
+    novaLinha[0] = audit.id;
+    novaLinha[12] = audit.criado || agora;
+    novaLinha[16] = audit.lancamentoId || 'FIN-' + contrato.id;
+    auditoria.getRange(audit.linha, 1, 1, CAB_AUDITORIA_FINANCEIRA.length).setValues([novaLinha]);
+    return true;
+  }
+
+  // Na primeira execução após a migração, registra a assinatura atual sem reabrir aprovações antigas.
+  if (!audit.assinatura) auditoria.getRange(audit.linha, 18).setValue(assinatura);
+  if ((finalizadoEm || contrato.finalizado) && !audit.encerramento)
+    auditoria.getRange(audit.linha, 6).setValue(finalizadoEm || contrato.finalizado);
+  return false;
+}
+
+/** Mantém na fila todos os contratos existentes e detecta alterações feitas diretamente na planilha. */
+function sincronizarContratosFinalizadosFinanceiro_() {
+  const abas = abasContratos_(), { contratos } = abas;
+  const rastreados = lerContratos_(contratos).filter(c => ['ATIVO', 'FINALIZADO'].includes(c.status));
+  const dadosContratos = contratos.getLastRow() > 1 ?
+    contratos.getRange(2, 1, contratos.getLastRow() - 1, CAB_CONTRATOS.length).getValues() : [];
+  const { auditoria, lancamentos } = abasFinanceiro_();
+  const audits = new Map(lerAuditoriasFinanceiras_().map(a => [a.contratoId, a]));
+  const porLancamento = new Map();
+  if (lancamentos.getLastRow() > 1)
+    lancamentos.getRange(2, 1, lancamentos.getLastRow() - 1, CAB_LANCAMENTOS_FINANCEIROS.length).getValues()
+      .forEach((v, i) => { if (v[0]) porLancamento.set(String(v[0]), { linha: i + 2, origem: String(v[1]), origemId: String(v[2]) }); });
+  const itensPorContrato = new Map();
+  if (abas.itens.getLastRow() > 1)
+    abas.itens.getRange(2, 1, abas.itens.getLastRow() - 1, CAB_ITENS.length).getValues()
+      .forEach(v => { const id = String(v[1]); if (!itensPorContrato.has(id)) itensPorContrato.set(id, []); itensPorContrato.get(id).push(v); });
+  let alterados = 0;
+  rastreados.forEach(c => {
+    const linha = dadosContratos[c.linha - 2];
+    const assinatura = assinaturaDadosContratoFinanceiro_(linha, itensPorContrato.get(c.id) || []);
+    const financeiro = porLancamento.get('FIN-' + c.id);
+    const row = financeiro && financeiro.origem === 'CONTRATO' && financeiro.origemId === c.id ? financeiro.linha : 0;
+    if (registrarDadosContratoNaAuditoria_(c, audits.get(c.id), assinatura, c.finalizado, auditoria, lancamentos, row)) alterados++;
+  });
+  return alterados;
 }
 
 function dataISOFinanceira_(valor) {
@@ -96,6 +173,7 @@ function lerAuditoriasFinanceiras_() {
       forma: String(v[9] || ''), status: String(v[10] || 'PENDENTE'), observacoes: String(v[11] || ''),
       criado: v[12], atualizado: v[13], confirmado: v[14], confirmadoPor: String(v[15] || ''),
       lancamentoId: String(v[16] || ''),
+      assinatura: String(v[17] || ''),
       revisao: v[13] instanceof Date ? v[13].getTime() : String(v[13] || '') }))
     .filter(a => a.id);
 }
@@ -136,6 +214,7 @@ function listarAuditoriasFinanceiras(filtro = 'PENDENTE') {
 function salvarAuditoriaFinanceira(id, dados) {
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
+    sincronizarContratosFinalizadosFinanceiro_();
     const audit = lerAuditoriasFinanceiras_().find(a => a.id === id);
     if (!audit || audit.status !== 'PENDENTE') throw new Error('Somente auditorias pendentes podem ser editadas.');
     const editado = valoresAuditoriaFinanceira_(dados, audit);
@@ -154,6 +233,7 @@ function salvarAuditoriaFinanceira(id, dados) {
 function confirmarAuditoriaFinanceira(id, dados) {
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
+    sincronizarContratosFinalizadosFinanceiro_();
     const { auditoria, lancamentos } = abasFinanceiro_();
     const audit = lerAuditoriasFinanceiras_().find(a => a.id === id);
     if (!audit) throw new Error('Auditoria não encontrada.');

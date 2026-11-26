@@ -3,7 +3,7 @@
   <section class="card" aria-labelledby="titulo-auditoria">
     <div class="list-head"><h2 id="titulo-auditoria">Auditoria financeira de contratos</h2>
       <button id="atualizar-auditoria" class="secondary" type="button">Atualizar fila</button></div>
-    <p class="muted">Todo contrato finalizado aguarda conferência. O valor padrão já considera desconto e frete do contrato; a taxa condicional de limpeza fica fora. Revise valor e datas antes de confirmar. A confirmação cria um recebível; ele só entra no saldo de caixa quando for marcado como recebido.</p>
+    <p class="muted">Todo contrato entra na fila de conferência desde a criação. Se os dados do contrato mudarem após a aprovação, ele volta para revisão. O valor padrão considera desconto e frete; a taxa condicional de limpeza fica fora. O recebível só entra no saldo de caixa após o recebimento.</p>
     <div class="finance-kpis">
       <article class="finance-kpi"><span>Pendentes de conferência</span><strong id="auditoria-pendentes">0</strong></article>
       <article class="finance-kpi"><span>Valores confirmados</span><strong id="auditoria-confirmadas">0</strong></article>
@@ -62,7 +62,7 @@
       const title=document.createElement('strong');title.textContent=x.contratoId+' · '+x.cliente;
       const badge=document.createElement('span');badge.className='finance-status '+(x.status==='PENDENTE'?'pendente':'confirmado');badge.textContent=x.status==='PENDENTE'?'Aguardando conferência':'Confirmado';
       header.append(title,badge);card.append(header);
-      const info=document.createElement('p');info.textContent='Valor do contrato '+dinheiro.format(x.valorContrato)+' · encerrado em '+dataBr(x.encerramento);card.append(info);
+      const info=document.createElement('p');info.textContent='Valor do contrato '+dinheiro.format(x.valorContrato)+' · '+(x.encerramento?'encerrado em '+dataBr(x.encerramento):'contrato ativo · ainda sem encerramento');card.append(info);
       const resumo=document.createElement('p');resumo.textContent='Valor financeiro '+dinheiro.format(x.valorConfirmado)+' · competência '+dataBr(x.competencia)+' · vencimento '+dataBr(x.vencimento);card.append(resumo);
       if(x.status==='CONFIRMADO'){const feito=document.createElement('p');feito.textContent='Lançamento '+x.lancamentoId+(x.recebimento?' · recebido em '+dataBr(x.recebimento):' · aguardando recebimento')+(x.confirmadoEm?' · conferido em '+x.confirmadoEm:'')+(x.confirmadoPor?' por '+x.confirmadoPor:'');card.append(feito);}
       const acoes=document.createElement('div');acoes.className='actions';
