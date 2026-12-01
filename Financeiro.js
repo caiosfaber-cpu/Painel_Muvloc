@@ -188,6 +188,48 @@ function salvarLancamentoFinanceiro(dados) {
   } finally { lock.releaseLock(); }
 }
 
+/** Edita dados financeiros de um recebimento de contrato e exige nova aprovação. */
+function editarLancamentoRecebidoContratoFinanceiro(id, dados) {
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    sincronizarContratosFinalizadosFinanceiro_();
+    const { auditoria, lancamentos } = abasFinanceiro_();
+    const linhas = lancamentos.getLastRow() < 2 ? [] :
+      lancamentos.getRange(2, 1, lancamentos.getLastRow() - 1, CAB_LANCAMENTOS_FINANCEIROS.length).getValues();
+    const ix = linhas.findIndex(v => String(v[0]) === String(id));
+    if (ix < 0) throw new Error('Lançamento financeiro não encontrado.');
+    const linhaLancamento = ix + 2, lancamento = linhas[ix];
+    if (String(lancamento[1]) !== 'CONTRATO' || String(lancamento[2]) === '' ||
+        String(lancamento[4]) !== 'ENTRADA' || String(lancamento[10]) !== 'BAIXADO')
+      throw new Error('Somente recebimentos de contratos já recebidos podem ser editados por esta opção.');
+
+    const contratoId = String(lancamento[2]);
+    const audit = lerAuditoriasFinanceiras_().find(a => a.contratoId === contratoId);
+    if (!audit) throw new Error('Auditoria do contrato não encontrada.');
+    if (audit.status !== 'CONFIRMADO')
+      throw new Error('A auditoria deste contrato não está confirmada. Atualize os lançamentos e tente novamente.');
+    if (!dados || typeof dados !== 'object') throw new Error('Revise os dados do lançamento.');
+    const valor = validarValorFinanceiro_(dados.valorConfirmado);
+    const competencia = validarDataFinanceira_(dados.competencia);
+    const vencimento = validarDataFinanceira_(dados.vencimento);
+    const recebimento = validarDataFinanceira_(dados.recebimento, false);
+    if (!recebimento) throw new Error('Informe a data em que o valor foi recebido.');
+    const forma = validarTextoFinanceiro_(dados.forma || '', 'forma de pagamento', 40, false);
+    if (forma && !FINANCEIRO_FORMAS.includes(forma)) throw new Error('Selecione uma forma de pagamento da lista.');
+    const observacoes = validarTextoFinanceiro_(dados.observacoes || '', 'observações', 1000, false);
+    const agora = new Date();
+    auditoria.getRange(audit.linha, 5).setValue(valor);
+    auditoria.getRange(audit.linha, 7, 1, 5).setValues([[competencia, vencimento, recebimento, forma, 'PENDENTE']]);
+    auditoria.getRange(audit.linha, 12).setValue(proteger_(observacoes));
+    auditoria.getRange(audit.linha, 14, 1, 3).setValues([[agora, '', '']]);
+    lancamentos.getRange(linhaLancamento, 7, 1, 6).setValues([[valor, competencia, vencimento, '', 'EM_AUDITORIA', forma]]);
+    lancamentos.getRange(linhaLancamento, 13).setValue(proteger_(observacoes));
+    lancamentos.getRange(linhaLancamento, 15).setValue(agora);
+    SpreadsheetApp.flush();
+    return { id: String(id), status: 'EM_AUDITORIA' };
+  } finally { lock.releaseLock(); }
+}
+
 function registrarPagamentoFinanceiro(id, dados) {
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {

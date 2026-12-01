@@ -1,5 +1,5 @@
-/** Painel_Muvloc v21 — auditoria financeira contínua dos contratos. */
-const MUVLOC_VERSAO = 'v21';
+/** Painel_Muvloc v22 — edição auditada de recebimentos de contratos. */
+const MUVLOC_VERSAO = 'v22';
 const MUVLOC_ABA_ENDERECOS = 'EnderecosLocacao';
 const MUVLOC_CAB_ENDERECOS = ['ID', 'ID do cliente', 'Endereço de locação', 'Criado em'];
 const MUVLOC_ABA_CLIENTES = 'Clientes';

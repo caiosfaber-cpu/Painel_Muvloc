@@ -72,6 +72,7 @@
   </section>
   <dialog id="form-lancamento-financeiro" class="lateral-form" aria-labelledby="titulo-form-lancamento">
     <div class="list-head"><h2 id="titulo-form-lancamento">Novo lançamento</h2><button id="fechar-form-financeiro" class="secondary" type="button">Fechar</button></div>
+    <p id="aviso-edicao-recebimento-contrato" class="muted" hidden>Ao salvar, este recebimento volta para auditoria e sai temporariamente do balanço até ser aprovado novamente.</p>
     <form id="dados-lancamento-financeiro">
       <input id="fin-id" type="hidden">
       <label for="fin-descricao">Descrição</label><input id="fin-descricao" maxlength="180" required>
@@ -101,7 +102,7 @@
   const meses=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
   const dinheiro=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
   const cores=['#805000','#bd7a16','#406b47','#477b92','#8a5366','#6d62a5','#4d6173','#b45c35'];
-  let resumo=null,lancamentos=[],ocupado=false,recarregarPendente=false,filtroTimer=null;
+  let resumo=null,lancamentos=[],ocupado=false,recarregarPendente=false,filtroTimer=null,origemEditando='';
   function aviso(msg,tipo=''){byId('aviso-financeiro').textContent=msg;byId('aviso-financeiro').className=tipo;}
   function hoje(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
   function br(iso){if(!iso)return '—';const [a,m,d]=iso.split('-');return d+'/'+m+'/'+a;}
@@ -209,23 +210,32 @@
       const dates=document.createElement('p');dates.textContent=(x.status==='BAIXADO'?'Baixa em '+br(x.pagamento):'Previsto para '+br(x.vencimento))+' · '+(x.forma||'forma não informada')+' · '+x.origem;card.append(dates);
       if(x.observacoes){const note=document.createElement('p');note.textContent=x.observacoes;card.append(note);}
       const actions=document.createElement('div');actions.className='actions';
-      if(x.origem==='MANUAL'){const edit=document.createElement('button');edit.className='secondary';edit.textContent='Editar lançamento';edit.addEventListener('click',()=>editar(x));actions.append(edit);}
+      if(x.origem==='MANUAL'||(x.origem==='CONTRATO'&&x.status==='BAIXADO')){const edit=document.createElement('button');edit.className='secondary';edit.textContent='Editar lançamento';edit.addEventListener('click',()=>editar(x));actions.append(edit);}
       if(x.status==='PENDENTE'){const baixa=document.createElement('button');baixa.className='primary';baixa.textContent=x.natureza==='ENTRADA'?'Registrar recebimento':'Registrar pagamento';baixa.addEventListener('click',()=>abrirBaixa(x));actions.append(baixa);}
       card.append(actions);area.append(card);
     });
   }
   function editar(x){
+    origemEditando=x.origem;
+    const contratoRecebido=x.origem==='CONTRATO';
     byId('titulo-form-lancamento').textContent='Editar lançamento';
     byId('fin-id').value=x.id;byId('fin-descricao').value=x.descricao;byId('fin-natureza').value=x.natureza;
     byId('fin-categoria').value=x.categoria;byId('fin-valor').value=Number(x.valor).toFixed(2);
     byId('fin-competencia').value=x.competencia;byId('fin-vencimento').value=x.vencimento;
     byId('fin-status').value=x.status;byId('fin-pagamento').value=x.pagamento||'';
     byId('fin-forma').value=x.forma||'';byId('fin-observacoes').value=x.observacoes||'';
+    ['fin-descricao','fin-natureza','fin-categoria','fin-status'].forEach(id=>byId(id).disabled=contratoRecebido);
+    byId('aviso-edicao-recebimento-contrato').hidden=!contratoRecebido;
+    byId('salvar-lancamento-financeiro').textContent=contratoRecebido?'Salvar e enviar para auditoria':'Salvar lançamento';
     byId('form-lancamento-financeiro').showModal();
   }
   function novo(){
+    origemEditando='';
     byId('dados-lancamento-financeiro').reset();byId('fin-id').value='';
     byId('titulo-form-lancamento').textContent='Novo lançamento';byId('fin-status').value='PENDENTE';byId('fin-natureza').value='ENTRADA';
+    ['fin-descricao','fin-natureza','fin-categoria','fin-status'].forEach(id=>byId(id).disabled=false);
+    byId('aviso-edicao-recebimento-contrato').hidden=true;
+    byId('salvar-lancamento-financeiro').textContent='Salvar lançamento';
     byId('fin-competencia').value=hoje();byId('fin-vencimento').value=hoje();byId('fin-pagamento').value='';
     byId('form-lancamento-financeiro').showModal();
   }
@@ -240,7 +250,16 @@
       categoria:byId('fin-categoria').value,valor:byId('fin-valor').value,competencia:byId('fin-competencia').value,
       vencimento:byId('fin-vencimento').value,pagamento:byId('fin-pagamento').value,status:byId('fin-status').value,
       forma:byId('fin-forma').value,observacoes:byId('fin-observacoes').value};
-    try{await chamar('salvarLancamentoFinanceiro',dados);byId('form-lancamento-financeiro').close();aviso('Lançamento salvo.','sucesso');}
+    try{
+      if(origemEditando==='CONTRATO'){
+        await chamar('editarLancamentoRecebidoContratoFinanceiro',dados.id,{valorConfirmado:dados.valor,
+          competencia:dados.competencia,vencimento:dados.vencimento,recebimento:dados.pagamento,
+          forma:dados.forma,observacoes:dados.observacoes});
+        byId('form-lancamento-financeiro').close();aviso('Alterações salvas. O recebimento voltou para auditoria e será incluído no balanço após nova aprovação.','sucesso');
+      }else{
+        await chamar('salvarLancamentoFinanceiro',dados);byId('form-lancamento-financeiro').close();aviso('Lançamento salvo.','sucesso');
+      }
+    }
     catch(e){aviso(e.message||'Não foi possível salvar o lançamento.','erro');}
     finally{ocupado=false;byId('salvar-lancamento-financeiro').disabled=false;await carregar();}
   });
